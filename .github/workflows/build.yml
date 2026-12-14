@@ -1,0 +1,287 @@
+name: Build CrowdNet APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate CrowdNet
+        run: |
+          mkdir -p app/src/main/java/com/salaton/crowdnet
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "CrowdNet"
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2'
+          }
+          android {
+              namespace 'com.salaton.crowdnet'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.salaton.crowdnet'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          dependencies {
+              implementation 'com.google.android.gms:play-services-nearby:19.3.0'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+              <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+              <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"/>
+              <application android:label="CrowdNet" android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/salaton/crowdnet/MainActivity.java <<'EOF'
+          package com.salaton.crowdnet;
+
+          import android.app.*;
+          import android.os.*;
+          import android.widget.*;
+          import android.graphics.Color;
+          import android.content.pm.PackageManager;
+          import com.google.android.gms.nearby.Nearby;
+          import com.google.android.gms.nearby.connection.*;
+          import java.util.*;
+          import java.nio.charset.StandardCharsets;
+
+          public class MainActivity extends Activity {
+              ConnectionsClient client;
+              TextView log, status;
+              EditText message, name;
+              Set<String> peers = new HashSet<>();
+              String service = "com.salaton.crowdnet";
+              boolean started = false;
+
+              void write(String text) {
+                  runOnUiThread(() -> log.append("\n" + text + "\n"));
+              }
+
+              PayloadCallback payloads = new PayloadCallback() {
+                  public void onPayloadReceived(String id, Payload p) {
+                      if (p.asBytes() != null)
+                          write("Received: " + new String(p.asBytes(), StandardCharsets.UTF_8));
+                  }
+                  public void onPayloadTransferUpdate(String id, PayloadTransferUpdate update) {
+                      if (update.getStatus() == PayloadTransferUpdate.Status.SUCCESS)
+                          write("Transfer complete");
+                  }
+              };
+
+              ConnectionLifecycleCallback lifecycle = new ConnectionLifecycleCallback() {
+                  public void onConnectionInitiated(String id, ConnectionInfo info) {
+                      new AlertDialog.Builder(MainActivity.this)
+                          .setTitle("Connect to " + info.getEndpointName())
+                          .setMessage("Verification code: " + info.getAuthenticationDigits())
+                          .setPositiveButton("Accept", (d,w) -> client.acceptConnection(id,payloads))
+                          .setNegativeButton("Reject", (d,w) -> client.rejectConnection(id))
+                          .setCancelable(false).show();
+                  }
+                  public void onConnectionResult(String id, ConnectionResolution result) {
+                      if (result.getStatus().isSuccess()) {
+                          peers.add(id);
+                          status.setText("Connected: " + peers.size());
+                          write("Device connected");
+                      } else {
+                          write("Connection failed");
+                      }
+                  }
+                  public void onDisconnected(String id) {
+                      peers.remove(id);
+                      status.setText("Connected: " + peers.size());
+                      write("Device disconnected");
+                  }
+              };
+
+              EndpointDiscoveryCallback discovery = new EndpointDiscoveryCallback() {
+                  public void onEndpointFound(String id, DiscoveredEndpointInfo info) {
+                      write("Found: " + info.getEndpointName());
+                      new AlertDialog.Builder(MainActivity.this)
+                          .setTitle("Nearby device")
+                          .setMessage(info.getEndpointName())
+                          .setPositiveButton("Connect", (d,w) ->
+                              client.requestConnection(name.getText().toString(),id,lifecycle)
+                              .addOnFailureListener(e -> write(e.getMessage())))
+                          .setNegativeButton("Ignore", null).show();
+                  }
+                  public void onEndpointLost(String id) {}
+              };
+
+              void startNetwork() {
+                  if (started) return;
+                  started = true;
+                  String n = name.getText().toString();
+                  client.startAdvertising(n,service,lifecycle,
+                      new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+                      .addOnSuccessListener(v -> write("Advertising active"))
+                      .addOnFailureListener(e -> {started=false; write("Advertising: "+e.getMessage());});
+
+                  client.startDiscovery(service,discovery,
+                      new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build())
+                      .addOnSuccessListener(v -> write("Searching for nearby devices"))
+                      .addOnFailureListener(e -> {started=false; write("Discovery: "+e.getMessage());});
+
+                  status.setText("Starting offline network");
+              }
+
+              void permissions() {
+                  ArrayList<String> needed = new ArrayList<>();
+                  if (Build.VERSION.SDK_INT >= 31) {
+                      needed.add("android.permission.BLUETOOTH_SCAN");
+                      needed.add("android.permission.BLUETOOTH_CONNECT");
+                      needed.add("android.permission.BLUETOOTH_ADVERTISE");
+                  }
+                  if (Build.VERSION.SDK_INT >= 33)
+                      needed.add("android.permission.NEARBY_WIFI_DEVICES");
+                  needed.add("android.permission.ACCESS_FINE_LOCATION");
+                  needed.add("android.permission.ACCESS_COARSE_LOCATION");
+                  needed.removeIf(p -> checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED);
+                  if (needed.isEmpty()) startNetwork();
+                  else requestPermissions(needed.toArray(new String[0]),1);
+              }
+
+              public void onRequestPermissionsResult(int r,String[] p,int[] g) {
+                  super.onRequestPermissionsResult(r,p,g);
+                  for(int x:g) if(x!=PackageManager.PERMISSION_GRANTED) {
+                      write("Required permission denied");
+                      return;
+                  }
+                  startNetwork();
+              }
+
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  client = Nearby.getConnectionsClient(this);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(1);
+                  root.setPadding(30,45,30,30);
+                  root.setBackgroundColor(Color.rgb(11,18,27));
+
+                  TextView title = new TextView(this);
+                  title.setText("CrowdNet");
+                  title.setTextSize(34);
+                  title.setTextColor(Color.WHITE);
+                  root.addView(title);
+
+                  status = new TextView(this);
+                  status.setText("Offline messenger | V1");
+                  status.setTextColor(Color.rgb(57,217,160));
+                  root.addView(status);
+
+                  name = new EditText(this);
+                  name.setText(Build.MODEL);
+                  name.setHint("Your device name");
+                  root.addView(name);
+
+                  Button start = new Button(this);
+                  start.setText("START OFFLINE NETWORK");
+                  start.setOnClickListener(v -> permissions());
+                  root.addView(start);
+
+                  ScrollView scroll = new ScrollView(this);
+                  log = new TextView(this);
+                  log.setTextColor(Color.WHITE);
+                  log.setText("CrowdNet ready.");
+                  scroll.addView(log);
+                  root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+
+                  message = new EditText(this);
+                  message.setHint("Type a message");
+                  root.addView(message);
+
+                  Button send = new Button(this);
+                  send.setText("SEND MESSAGE");
+                  send.setOnClickListener(v -> {
+                      String text = message.getText().toString().trim();
+                      if (text.isEmpty()) return;
+                      if (peers.isEmpty()) {
+                          write("No connected devices");
+                          return;
+                      }
+                      client.sendPayload(new ArrayList<>(peers),
+                          Payload.fromBytes(text.getBytes(StandardCharsets.UTF_8)))
+                          .addOnSuccessListener(x -> {
+                              write("You: "+text);
+                              message.setText("");
+                          })
+                          .addOnFailureListener(e -> write("Send failed: "+e.getMessage()));
+                  });
+                  root.addView(send);
+                  setContentView(root);
+              }
+
+              protected void onDestroy() {
+                  client.stopAllEndpoints();
+                  client.stopAdvertising();
+                  client.stopDiscovery();
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+      - name: Compile APK
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          gradle assembleDebug --no-daemon
+
+      - name: Upload CrowdNet APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrowdNet-V1
+          path: app/build/outputs/apk/debug/app-debug.apk
