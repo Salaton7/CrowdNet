@@ -1,278 +1,99 @@
-name: Build CrowdNet APK
-
+name: Build CrowdNet Social
 on:
   workflow_dispatch:
   push:
     branches: [main]
-
 jobs:
   build:
     runs-on: ubuntu-24.04
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
-      - name: Generate CrowdNet
+      - name: Generate project
         run: |
           mkdir -p app/src/main/java/com/salaton/crowdnet
-
           cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "CrowdNet"
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'CrowdNet'
           include ':app'
           EOF
-
           cat > gradle.properties <<'EOF'
           android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx2048m
           EOF
-
           cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.5.2'
-          }
+          plugins { id 'com.android.application' version '8.5.2' }
           android {
               namespace 'com.salaton.crowdnet'
               compileSdk 34
-
-              defaultConfig {
-                  applicationId 'com.salaton.crowdnet'
-                  minSdk 26
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
-
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
+              defaultConfig { applicationId 'com.salaton.crowdnet'; minSdk 26; targetSdk 34; versionCode 2; versionName '2.0' }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
-          dependencies {
-              implementation 'com.google.android.gms:play-services-nearby:19.3.0'
-          }
+          dependencies { implementation 'com.google.android.gms:play-services-nearby:19.3.0' }
           EOF
-
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
-              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
-              <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
-              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
-              <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
-              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
-              <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
-              <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"/>
-
-              <application
-                  android:label="CrowdNet"
-                  android:theme="@android:style/Theme.Material.NoActionBar"
-                  android:allowBackup="false">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
-
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-
-                  </activity>
-              </application>
+          <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+          <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+          <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+          <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+          <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+          <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+          <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+          <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"/>
+          <application android:label="CrowdNet" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar"><activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application>
           </manifest>
           EOF
-
           cat > app/src/main/java/com/salaton/crowdnet/MainActivity.java <<'EOF'
           package com.salaton.crowdnet;
-
-          import android.app.*;
-          import android.os.*;
-          import android.widget.*;
-          import android.graphics.Color;
-          import android.graphics.Typeface;
-          import android.content.pm.PackageManager;
-          import android.graphics.drawable.GradientDrawable;
-
-          import com.google.android.gms.nearby.Nearby;
-          import com.google.android.gms.nearby.connection.*;
-
-          import java.util.*;
-          import java.nio.charset.StandardCharsets;
-
+          import android.app.*; import android.os.*; import android.content.*; import android.content.pm.PackageManager; import android.graphics.*; import android.graphics.drawable.GradientDrawable; import android.view.*; import android.widget.*;
+          import com.google.android.gms.nearby.Nearby; import com.google.android.gms.nearby.connection.*;
+          import org.json.*; import java.util.*; import java.nio.charset.StandardCharsets;
           public class MainActivity extends Activity {
-
-              ConnectionsClient client;
-              TextView log, status, count;
-              EditText message, name;
-              ScrollView scroll;
-              Button start;
-
-              Set<String> peers = new HashSet<>();
-              Set<String> discovered = new HashSet<>();
-
-              String service = "com.salaton.crowdnet";
-
-              boolean started = false;
-
-              int background = Color.rgb(11,18,27);
-              int panel = Color.rgb(23,35,46);
-              int accent = Color.rgb(57,217,160);
-
-              GradientDrawable rounded(int color, int radius) {
-                  GradientDrawable d = new GradientDrawable();
-                  d.setColor(color);
-                  d.setCornerRadius(radius);
-                  return d;
-              }
-
-              void write(String text) {
-                  runOnUiThread(() -> {
-                      log.append("\n" + text + "\n");
-                      scroll.post(() -> scroll.fullScroll(ScrollView.FOCUS_DOWN));
-                  });
-              }
-
-              void updateStatus() {
-                  runOnUiThread(() -> {
-                      count.setText(peers.size() + " connected devices");
-                      status.setText(peers.isEmpty()
-                          ? "Searching for nearby devices"
-                          : "Offline network connected");
-                  });
-              }
-
-              PayloadCallback payloads = new PayloadCallback() {
-
-                  @Override
-                  public void onPayloadReceived(String id, Payload p) {
-                      if (p.asBytes() != null) {
-                          write("Received: " + new String(
-                              p.asBytes(), StandardCharsets.UTF_8));
-                      }
-                  }
-
-                  @Override
-                  public void onPayloadTransferUpdate(
-                      String id, PayloadTransferUpdate update) {
-
-                      if (update.getStatus() ==
-                          PayloadTransferUpdate.Status.SUCCESS) {
-                          write("Transfer complete");
-                      }
-
-                      if (update.getStatus() ==
-                          PayloadTransferUpdate.Status.FAILURE) {
-                          write("Transfer failed");
-                      }
-                  }
-              };
-
-              ConnectionLifecycleCallback lifecycle =
-                  new ConnectionLifecycleCallback() {
-
-                  @Override
-                  public void onConnectionInitiated(
-                      String id, ConnectionInfo info) {
-
-                      runOnUiThread(() ->
-                          new AlertDialog.Builder(MainActivity.this)
-                              .setTitle("Connect to " + info.getEndpointName())
-                              .setMessage("Compare this verification code on both devices:\n\n"
-                                  + info.getAuthenticationDigits())
-                              .setPositiveButton("Accept", (d,w) ->
-                                  client.acceptConnection(id,payloads))
-                              .setNegativeButton("Reject", (d,w) ->
-                                  client.rejectConnection(id))
-                              .setCancelable(false)
-                              .show()
-                      );
-                  }
-
-                  @Override
-                  public void onConnectionResult(
-                      String id, ConnectionResolution result) {
-
-                      if (result.getStatus().isSuccess()) {
-                          peers.add(id);
-                          updateStatus();
-                          write("Device connected successfully");
-                      } else {
-                          discovered.remove(id);
-                          write("Connection failed: "
-                              + result.getStatus().getStatusCode());
-                      }
-                  }
-
-                  @Override
-                  public void onDisconnected(String id) {
-                      peers.remove(id);
-                      discovered.remove(id);
-                      updateStatus();
-                      write("Device disconnected");
-                  }
-              };
-
-              EndpointDiscoveryCallback discovery =
-                  new EndpointDiscoveryCallback() {
-
-                  @Override
-                  public void onEndpointFound(
-                      String id, DiscoveredEndpointInfo info) {
-
-                      if (peers.contains(id) || discovered.contains(id)) {
-                          return;
-                      }
-
-                      discovered.add(id);
-
-                      write("Found: " + info.getEndpointName());
-
-                      runOnUiThread(() ->
-                          new AlertDialog.Builder(MainActivity.this)
-                              .setTitle("Nearby device found")
-                              .setMessage(info.getEndpointName())
-                              .setPositiveButton("Connect", (d,w) ->
-                                  client.requestConnection(
-                                      name.getText().toString(),
-                                      id,
-                                      lifecycle
-                                  ).addOnFailureListener(e -> {
-                                      discovered.remove(id);
-                                      write("Connection error: " + e.getMessage());
-                                  }))
-                              .setNegativeButton("Ignore", null)
-                              .show()
-                      );
-                  }
-
-                  @Override
-                  public void onEndpointLost(String id) {
-                      discovered.remove(id);
+            int bg=0xff0b141b, panel=0xff182630, green=0xff39d9a0, white=0xfff4f7f8, muted=0xffa3b3bf;
+            ConnectionsClient client; SharedPreferences prefs; String uid, name; boolean running=false; String tab="Feed", selected=null;
+            Map<String,JSONObject> events=new LinkedHashMap<>(); Map<String,String> peers=new LinkedHashMap<>(), found=new LinkedHashMap<>(); ArrayList<String> chats=new ArrayList<>(); LinearLayout root, body; TextView status; ScrollView scroll;
+            int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+            GradientDrawable shape(int c,int r){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(r));return d;}
+            LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+            TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(5),0,dp(5));return t;}
+            Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(green);b.setBackground(shape(panel,12));b.setOnClickListener(v->r.run());return b;}
+            void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+            void save(){JSONArray a=new JSONArray();for(JSONObject e:events.values())a.put(e);prefs.edit().putString("events",a.toString()).apply();}
+            void send(String peer,JSONObject e){byte[] bytes=e.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length<30000)client.sendPayload(peer,Payload.fromBytes(bytes)).addOnFailureListener(x->toast("Transfer failed"));}
+            void broadcast(JSONObject e,String except){for(String p:new ArrayList<>(peers.keySet()))if(!p.equals(except))send(p,e);}
+            boolean accept(JSONObject e){String id=e.optString("id"), type=e.optString("type");if(id.isEmpty()||id.length()>160||events.containsKey(id)||events.size()>=2000||!Arrays.asList("post","like","comment").contains(type)||e.optString("body").length()>2000||e.optString("author").length()>80||e.optString("user").isEmpty())return false;events.put(id,e);save();return true;}
+            void publish(String type,String target,String value){try{JSONObject e=new JSONObject();e.put("id",type.equals("like")?"like:"+uid+":"+target:UUID.randomUUID().toString());e.put("type",type);e.put("target",target);e.put("body",value);e.put("author",name);e.put("user",uid);e.put("time",System.currentTimeMillis());if(accept(e)){broadcast(e,"");render();}else toast("Already liked or storage full");}catch(Exception ex){toast("Could not save");}}
+            PayloadCallback payloads=new PayloadCallback(){public void onPayloadReceived(String id,Payload p){byte[] b=p.asBytes();if(b==null||b.length>30000)return;runOnUiThread(()->{try{JSONObject e=new JSONObject(new String(b,StandardCharsets.UTF_8));if(e.optString("type").equals("dm")){chats.add(peers.getOrDefault(id,"Peer")+": "+e.optString("body"));render();}else if(accept(e)){broadcast(e,id);render();}}catch(Exception ignored){}});}public void onPayloadTransferUpdate(String id,PayloadTransferUpdate u){}};
+            ConnectionLifecycleCallback lifecycle=new ConnectionLifecycleCallback(){public void onConnectionInitiated(String id,ConnectionInfo info){runOnUiThread(()->{found.put(id,info.getEndpointName());new AlertDialog.Builder(MainActivity.this).setTitle("Verify "+info.getEndpointName()).setMessage("Compare on both devices: "+info.getAuthenticationDigits()).setPositiveButton("Accept",(d,w)->client.acceptConnection(id,payloads)).setNegativeButton("Reject",(d,w)->client.rejectConnection(id)).show();});}public void onConnectionResult(String id,ConnectionResolution r){runOnUiThread(()->{if(r.getStatus().isSuccess()){peers.put(id,found.getOrDefault(id,"Peer"));for(JSONObject e:events.values())send(id,e);}else toast("Connection failed: "+r.getStatus().getStatusCode());render();});}public void onDisconnected(String id){runOnUiThread(()->{peers.remove(id);render();});}};
+            EndpointDiscoveryCallback discovery=new EndpointDiscoveryCallback(){public void onEndpointFound(String id,DiscoveredEndpointInfo i){runOnUiThread(()->{found.put(id,i.getEndpointName());render();});}public void onEndpointLost(String id){runOnUiThread(()->{if(!peers.containsKey(id))found.remove(id);render();});}};
+            void stop(){running=false;client.stopAdvertising();client.stopDiscovery();client.stopAllEndpoints();peers.clear();found.clear();render();}
+            void start(){running=true;client.startAdvertising(name,"com.salaton.crowdnet.social",lifecycle,new AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()).addOnFailureListener(e->{toast("Advertising: "+e.getMessage());stop();});client.startDiscovery("com.salaton.crowdnet.social",discovery,new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()).addOnFailureListener(e->{toast("Discovery: "+e.getMessage());stop();});render();}
+            void permission(){ArrayList<String> p=new ArrayList<>();if(Build.VERSION.SDK_INT>=31){p.add("android.permission.BLUETOOTH_SCAN");p.add("android.permission.BLUETOOTH_CONNECT");p.add("android.permission.BLUETOOTH_ADVERTISE");}if(Build.VERSION.SDK_INT>=33)p.add("android.permission.NEARBY_WIFI_DEVICES");p.add("android.permission.ACCESS_FINE_LOCATION");p.add("android.permission.ACCESS_COARSE_LOCATION");p.removeIf(x->checkSelfPermission(x)==PackageManager.PERMISSION_GRANTED);if(p.isEmpty())start();else requestPermissions(p.toArray(new String[0]),1);}
+            public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r!=1||g.length==0)return;for(int x:g)if(x!=PackageManager.PERMISSION_GRANTED){toast("Allow required permissions");return;}start();}
+            void prompt(String title,String initial,int max,java.util.function.Consumer<String> action){EditText e=new EditText(this);e.setText(initial);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});new AlertDialog.Builder(this).setTitle(title).setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{String s=e.getText().toString().trim();if(!s.isEmpty())action.accept(s);}).show();}
+            LinearLayout card(){LinearLayout c=column();c.setPadding(dp(16),dp(12),dp(16),dp(12));c.setBackground(shape(panel,16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);body.addView(c,lp);return c;}
+            void render(){if(body==null)return;status.setText((running?"Network active":"Network paused")+"  •  "+peers.size()+" connected");body.removeAllViews();if(tab.equals("Feed")){body.addView(button("＋  Create a post",()->prompt("New public post","",2000,s->publish("post","",s))));ArrayList<JSONObject> posts=new ArrayList<>();for(JSONObject e:events.values())if(e.optString("type").equals("post"))posts.add(e);posts.sort((a,b)->Long.compare(b.optLong("time"),a.optLong("time")));if(posts.isEmpty()){LinearLayout c=card();c.addView(text("Your network starts here",22,white));c.addView(text("Write your first post. It stays on your phone and travels to connected CrowdNet devices.",15,muted));}for(JSONObject p:posts){String id=p.optString("id");LinearLayout c=card();c.addView(text(p.optString("author"),17,green));c.addView(text(new java.text.SimpleDateFormat("dd MMM · HH:mm",Locale.getDefault()).format(new Date(p.optLong("time"))),12,muted));c.addView(text(p.optString("body"),17,white));Set<String> likes=new HashSet<>();ArrayList<JSONObject> comments=new ArrayList<>();for(JSONObject e:events.values())if(id.equals(e.optString("target"))){if(e.optString("type").equals("like"))likes.add(e.optString("user"));if(e.optString("type").equals("comment"))comments.add(e);}LinearLayout row=new LinearLayout(this);row.addView(button((likes.contains(uid)?"♥ ":"♡ ")+likes.size(),()->publish("like",id,"")),new LinearLayout.LayoutParams(0,-2,1));row.addView(button("Comment · "+comments.size(),()->prompt("Public comment","",500,s->publish("comment",id,s))),new LinearLayout.LayoutParams(0,-2,1));c.addView(row);for(JSONObject e:comments)c.addView(text(e.optString("author")+": "+e.optString("body"),14,muted));}}else if(tab.equals("Network")){body.addView(button(running?"Stop network":"Start offline network",()->{if(running)stop();else permission();}));for(String id:new ArrayList<>(found.keySet())){LinearLayout c=card();c.addView(text(found.get(id),18,white));c.addView(button(peers.containsKey(id)?"Connected":"Connect",()->{if(!peers.containsKey(id))client.requestConnection(name,id,lifecycle).addOnFailureListener(e->toast(e.getMessage()));}));}if(found.isEmpty())body.addView(text("Enable Wi-Fi and Bluetooth. Open CrowdNet V2 on another Android device.",16,muted));}else if(tab.equals("Chats")){for(String id:peers.keySet())body.addView(button("Message "+peers.get(id),()->prompt("Direct message","",2000,s->{try{JSONObject e=new JSONObject();e.put("type","dm");e.put("body",s);send(id,e);chats.add("You → "+peers.get(id)+": "+s);render();}catch(Exception ignored){}})));for(String s:chats)body.addView(text(s,15,white));if(peers.isEmpty())body.addView(text("Connect to a peer to send a direct message.",16,muted));}else{LinearLayout c=card();c.addView(text(name,26,white));c.addView(text("Local profile · "+uid.substring(0,8),13,muted));c.addView(button("Edit display name",()->prompt("Display name",name,60,s->{name=s;prefs.edit().putString("name",s).apply();if(running)stop();render();})));c.addView(text("Public posts and comments are copied to other devices. They cannot be reliably recalled. Identities are not cryptographically verified in this prototype.",14,muted));}}
+            public void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("social",0);uid=prefs.getString("uid",UUID.randomUUID().toString());name=prefs.getString("name",Build.MODEL);prefs.edit().putString("uid",uid).apply();try{JSONArray a=new JSONArray(prefs.getString("events","[]"));for(int i=0;i<a.length();i++){JSONObject e=a.getJSONObject(i);events.put(e.optString("id"),e);}}catch(Exception ignored){}client=Nearby.getConnectionsClient(this);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);root=column();root.setPadding(dp(16),dp(12),dp(16),dp(8));root.setBackgroundColor(bg);TextView title=text("crowdnet.",34,white);title.setTypeface(null,Typeface.BOLD);root.addView(title);status=text("",13,green);root.addView(status);scroll=new ScrollView(this);body=column();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout nav=new LinearLayout(this);for(String t:Arrays.asList("Feed","Network","Chats","Profile"))nav.addView(button(t,()->{tab=t;render();scroll.scrollTo(0,0);}),new LinearLayout.LayoutParams(0,-2,1));root.addView(nav);setContentView(root);render();}
+            protected void onDestroy(){client.stopAdvertising();client.stopDiscovery();client.stopAllEndpoints();super.onDestroy();}
+          }
+          EOF
+      - name: Compile APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrowdNet-V2
+          path: app/build/outputs/apk/debug/app-debug.apk
+           discovered.remove(id);
                   }
               };
 
